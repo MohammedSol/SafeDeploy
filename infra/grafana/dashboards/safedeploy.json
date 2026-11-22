@@ -1,0 +1,265 @@
+{
+  "uid": "safedeploy",
+  "title": "SafeDeploy",
+  "description": "Monitoring de l’API et des prévisions",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requêtes par seconde",
+      "description": "Requêtes hors scrapes Prometheus.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "sum(rate(http_requests_total{job=\"backend\",handler!=\"/metrics\"}[5m]))",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Latence p95",
+      "description": "95e percentile des requêtes instrumentées hors /metrics.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"backend\",handler!=\"/metrics\"}[5m])))",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Taux d’erreurs HTTP",
+      "description": "Part des réponses HTTP 4xx et 5xx.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "100 * (sum(rate(http_requests_total{job=\"backend\",handler!=\"/metrics\",status=~\"[45]xx|[45][0-9][0-9]\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_requests_total{job=\"backend\",handler!=\"/metrics\"}[5m])), 1e-9)",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Prédictions par version",
+      "description": "Nombre de prédictions enregistrées sur cinq minutes.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "sum by (model_version) (increase(safedeploy_predictions_total{job=\"backend\"}[5m]))",
+          "legendFormat": "{{model_version}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Dernière valeur prédite",
+      "description": "Dernière prédiction enregistrée depuis le démarrage du processus. Aucune donnée avant la première prédiction.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "safedeploy_last_prediction_value{job=\"backend\"} >= 0",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "État des cibles",
+      "description": "Dernier résultat de collecte.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "safedeploy-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "safedeploy-prometheus"
+          },
+          "expr": "up{job=~\"backend|prometheus\"}",
+          "legendFormat": "{{job}}",
+          "instant": true,
+          "range": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from os import getenv
 
 from fastapi import FastAPI, Response
 from mlflow import MlflowClient
@@ -37,9 +38,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SafeDeploy API", lifespan=lifespan)
+cors_origins = [
+    origin.strip()
+    for origin in getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+if "*" in cors_origins:
+    raise ValueError("CORS_ALLOWED_ORIGINS doit contenir des origines explicites.")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=cors_origins,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )

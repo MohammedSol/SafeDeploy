@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client.parser import text_string_to_metric_families
 from sqlalchemy import text
 
 from backend.app import main
@@ -168,6 +169,12 @@ def test_prediction_is_saved_visible_in_history_and_counted(client):
         assert f'safedeploy_predictions_total{{model_version="{version}"}}' in metrics.text
         assert "safedeploy_prediction_value_count " in metrics.text
         assert "safedeploy_model_info{" in metrics.text
+        samples = {
+            sample.name: sample.value
+            for family in text_string_to_metric_families(metrics.text)
+            for sample in family.samples
+        }
+        assert samples["safedeploy_last_prediction_value"] == prediction["predicted_revenue"]
     finally:
         if prediction_id is not None:
             with engine.begin() as conn:

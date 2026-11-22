@@ -6,7 +6,7 @@ from backend.app.database.predictions import save_prediction,list_predictions
 from backend.app.schemas.prediction import PredictionRequest, PredictionResponse,PredictionHistoryResponse
 from backend.app.services.forecast import MODEL_NAME, predict_revenue
 from backend.app.services.sales import get_next_month_inputs
-from backend.app.services.metrics import PREDICTIONS_TOTAL, PREDICTION_VALUE
+from backend.app.services.metrics import LAST_PREDICTION_VALUE, PREDICTIONS_TOTAL, PREDICTION_VALUE
 
 router = APIRouter(prefix="/api", tags=["Predictions"])
 
@@ -52,7 +52,9 @@ def create_prediction(body: PredictionRequest | None = None) -> PredictionRespon
         input_features=features,
     )
     PREDICTIONS_TOTAL.labels(model_version=version).inc()
-    PREDICTION_VALUE.observe(float(saved["predicted_revenue"]))
+    revenue = float(saved["predicted_revenue"])
+    PREDICTION_VALUE.observe(revenue)
+    LAST_PREDICTION_VALUE.set(revenue)
     return PredictionResponse(**saved)
 
 

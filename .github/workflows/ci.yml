@@ -5,23 +5,64 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
-  validate-compose:
-    name: Validate docker-compose config
+  backend:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 25
+    env:
+      POSTGRES_DB: safedeploy_ci
+      POSTGRES_USER: safedeploy_ci
+      POSTGRES_PASSWORD: local-ci-only
     steps:
-      - name: Checkout du dépôt
-        uses: actions/checkout@v4
-
-      - name: Copier .env.example en .env
-        run: cp .env.example .env
-
-      - name: Valider la configuration Docker Compose
-        run: docker compose config --quiet
-
-      - name: Vérifier la syntaxe du init.sql (présence des tables attendues)
+      - uses: actions/checkout@v4
+      - name: Créer les ventes synthétiques du test
         run: |
-          grep -q "CREATE TABLE IF NOT EXISTS sales_monthly" infra/postgres/init.sql
-          grep -q "CREATE TABLE IF NOT EXISTS predictions" infra/postgres/init.sql
-          echo "init.sql : tables sales_monthly et predictions présentes."
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("backend/data/sales.csv")
+          path.write_text("month,revenue\n" + "".join(
+              f"{2023 + i // 12}-{1 + i % 12:02d}-01,{10000 + i * 100 + (i % 12) ** 2 * 25}\n"
+              for i in range(48)
+          ), encoding="utf-8")
+          PY
+      - name: Valider Compose et construire les images
+        run: |
+          docker compose -p safedeploy-ci config --quiet
+          docker compose -p safedeploy-ci build
+      - name: Démarrer PostgreSQL et amorcer le registre MLflow du runner
+        run: |
+          docker compose -p safedeploy-ci up -d --wait --wait-timeout 120 postgres mlflow
+          docker compose -p safedeploy-ci run --rm --no-deps bootstrap
+      - name: Exécuter pytest
+        run: |
+          docker compose -p safedeploy-ci run --rm --no-deps \
+            -v "$PWD/backend/tests:/tests:ro" backend sh -ec '
+              python -m pip install --target /tmp/test-deps pytest==8.4.2 httpx==0.28.1 packaging==24.2
+              PYTHONPATH=/app:/tmp/test-deps python -m pytest -p no:cacheprovider -q /tests
+            '
+      - name: État des services du runner en cas d’échec
+        if: failure()
+        run: |
+          docker compose -p safedeploy-ci ps -a
+          docker compose -p safedeploy-ci logs --tail 100 postgres mlflow bootstrap
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
