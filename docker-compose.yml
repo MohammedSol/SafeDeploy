@@ -1,3 +1,21 @@
+name: safedeploy
+
+x-ml-runtime: &ml-runtime
+  image: "${COMPOSE_PROJECT_NAME:-safedeploy}-backend:local"
+  pull_policy: never
+  environment:
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+  networks:
+    - safedeploy_net
+
+x-training-data: &training-data
+  type: bind
+  source: ./backend/data/sales.csv
+  target: /app/backend/data/sales.csv
+  read_only: true
+  bind:
+    create_host_path: false
+
 services:
 
   # ----------------------------------------------------------------
@@ -14,13 +32,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-      - ./backend/data/sales.csv:/seed-sales.csv:ro
+      - <<: *training-data
+        target: /seed-sales.csv
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     networks:
       - safedeploy_net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -Atqc 'SELECT 1 FROM public.sales_monthly LIMIT 1' | grep -qx 1
       interval: 10s
       timeout: 5s
       retries: 5
@@ -49,18 +73,26 @@ services:
     networks:
       - safedeploy_net
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
       interval: 15s
       timeout: 10s
       retries: 5
       start_period: 30s
   
-  trainer:
-    image: python:3.11-slim
-    profiles: ["training"]
-    working_dir: /app
+  bootstrap:
+    <<: *ml-runtime
     volumes:
-      - .:/app:ro
+      - *training-data
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    command: ["python", "-m", "scripts.bootstrap_model"]
+
+  backend:
+    <<: *ml-runtime
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       POSTGRES_HOST: postgres
@@ -68,17 +100,52 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:${BACKEND_PORT:-8000}}"
+    environment:
+      INTERNAL_API_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     networks:
       - safedeploy_net
     depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/', {signal: AbortSignal.timeout(5000)}).then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 20s
+
+  trainer:
+    <<: *ml-runtime
+    profiles: ["training"]
+    volumes:
+      - *training-data
+    depends_on:
       mlflow:
         condition: service_healthy
-    command:
-      - sh
-      - -ec
-      - |
-        python -m pip install mlflow==2.19.0 numpy==1.26.4 pandas==2.2.3 scikit-learn==1.5.2 xgboost==3.2.0
-        python -m backend.ml.train
+    command: ["python", "-m", "backend.ml.train"]
 
 # ----------------------------------------------------------------
 # Volumes nommés — les données persistent entre `make down` et `make up`

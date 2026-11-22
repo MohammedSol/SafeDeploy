@@ -13,7 +13,7 @@
 
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("up", "down", "logs", "clean", "help")]
+    [ValidateSet("up", "down", "logs", "clean", "train", "smoke", "help")]
     [string]$Target = "help"
 )
 
@@ -23,7 +23,9 @@ $ErrorActionPreference = "Stop"
 function Show-Help {
     Write-Host ""
     Write-Host "SafeDeploy — commandes disponibles :" -ForegroundColor Cyan
-    Write-Host "  up     Lance PostgreSQL et MLflow en arrière-plan"
+    Write-Host "  up     Construit les images et attend la disponibilité de la pile"
+    Write-Host "  train  Entraîne, publie une nouvelle version et recharge le backend"
+    Write-Host "  smoke  Vérifie la pile et enregistre une prédiction de test"
     Write-Host "  down   Arrête les services (conserve les données)"
     Write-Host "  logs   Affiche les logs en continu (Ctrl+C pour quitter)"
     Write-Host "  clean  Arrête les services et supprime les volumes (DESTRUCTIF)"
@@ -34,7 +36,30 @@ function Show-Help {
 switch ($Target) {
     "up" {
         Write-Host "Démarrage des services..." -ForegroundColor Green
-        docker compose up -d --remove-orphans
+        docker compose build
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        docker compose up -d --wait --wait-timeout 600
+        exit $LASTEXITCODE
+    }
+    "train" {
+        docker compose run --rm trainer
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        docker compose restart backend
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        docker compose up -d --wait --wait-timeout 120 --no-deps backend
+        exit $LASTEXITCODE
+    }
+    "smoke" {
+        $git = Get-Command git.exe -ErrorAction SilentlyContinue
+        $gitBash = if ($git) {
+            Join-Path (Split-Path (Split-Path $git.Source)) 'bin/bash.exe'
+        }
+        if ($gitBash -and (Test-Path -LiteralPath $gitBash -PathType Leaf)) {
+            & $gitBash scripts/smoke_test.sh
+        } else {
+            bash scripts/smoke_test.sh
+        }
+        exit $LASTEXITCODE
     }
     "down" {
         Write-Host "Arrêt des services (volumes conservés)..." -ForegroundColor Yellow

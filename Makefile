@@ -1,20 +1,20 @@
 # ============================================================
 # SafeDeploy — Makefile
-# Cibles : up, down, logs, clean, help
+# Cibles : up, down, logs, train, smoke, clean, help
 # Prérequis : GNU Make 4.x, Docker Compose v2.x
 # ============================================================
 
 .DEFAULT_GOAL := help
-.PHONY: up down logs clean help
+.PHONY: up down logs clean train smoke help
 
 # Affiche l'aide (toutes les cibles documentées avec ##)
 help: ## Affiche cette aide
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-	  | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) \
+	  | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
-# Lance PostgreSQL et MLflow en arrière-plan
-up: ## Lance les services (postgres + mlflow)
-	docker compose up -d --remove-orphans
+up: ## Construit les images et attend la disponibilité de la pile
+	docker compose build
+	docker compose up -d --wait --wait-timeout 600
 
 # Arrête les services sans supprimer les volumes
 down: ## Arrête les services (conserve les données)
@@ -28,6 +28,10 @@ logs: ## Affiche les logs de tous les services
 clean: ## Arrête les services et supprime les volumes (DESTRUCTIF)
 	docker compose down -v
 
-	.PHONY: train
-train:
+train: ## Entraîne, publie une nouvelle version et recharge le backend
 	docker compose run --rm trainer
+	docker compose restart backend
+	docker compose up -d --wait --wait-timeout 120 --no-deps backend
+
+smoke: ## Vérifie la pile et enregistre une prédiction de test
+	bash scripts/smoke_test.sh
