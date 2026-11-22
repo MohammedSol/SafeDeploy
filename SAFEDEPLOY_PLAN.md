@@ -3,19 +3,19 @@
 > Plateforme intelligente de prédiction du chiffre d'affaires (SalesPredict), conteneurisée et déployable à l'identique sur n'importe quelle machine avec une seule commande.
 > Durée : 7 jours. Ce fichier est la référence de l'équipe : on le met à jour dans Git à chaque fin de sprint.
 
-## Suivi global (à mettre à jour)
+## Suivi global
 
 | Sprint | Jour | Thème | Responsable | Statut |
 |---|---|---|---|---|
-| S0 | J1 matin | Fondations du dépôt | Mohammed | ⬜ À faire |
-| S1 | J1 après-midi – J2 | Données, ML et MLflow | Ahmed | ⬜ À faire |
-| S2 | J3 | Backend FastAPI | Farah | ⬜ À faire |
-| S3 | J4 | Frontend Next.js | Mohammed | ⬜ À faire |
-| S4 | J5 | Dockerisation complète | Ahmed | ⬜ À faire |
-| S5 | J6 | Monitoring et CI | Farah | ⬜ À faire |
-| S6 | J7 | Validation et livraison | Mohammed | ⬜ À faire |
+| S0 | J1 matin | Fondations du dépôt | Mohammed | Fondations intégrées |
+| S1 | J1 après-midi – J2 | Données, ML et MLflow | Ahmed | Validé localement |
+| S2 | J3 | Backend FastAPI | Farah | Validé localement |
+| S3 | J4 | Frontend Next.js | Mohammed | Validé localement sur six pages |
+| S4 | J5 | Dockerisation complète | Ahmed | Recette isolée et bascule principale validées |
+| S5 | J6 | Monitoring et CI | Farah | Monitoring validé, CI GitHub sur `main` à confirmer |
+| S6 | J7 | Validation et livraison | Mohammed | Persistance validée, publication en préparation |
 
-Légende : ⬜ À faire · 🟨 En cours · ✅ Terminé (tous les tests du sprint passent, balise Git posée)
+Ces statuts décrivent les validations techniques observées. Les cases des sprints constituent la grille d’acceptation initiale. Les critères de publication et de balisage restent soumis à la définition de fin de sprint. Voir la [passation](./AVANCEMENT_SAFEDEPLOY.md) pour les preuves et les étapes restantes.
 
 ---
 
@@ -41,7 +41,7 @@ Le cœur du projet n'est pas le modèle mais le **déploiement reproductible** :
 | Conteneurs | Docker, Docker Compose | 6 services, volumes persistants, healthchecks |
 | Monitoring | Prometheus + Grafana | Métriques techniques et métier |
 | CI | GitHub Actions | Tests et build des images |
-| Données | Superstore Sales (Kaggle), agrégé par mois | Série mensuelle de chiffre d'affaires |
+| Données | Classeur Superstore de référence obtenu hors dépôt, agrégé par mois | Série mensuelle de chiffre d’affaires |
 
 ## 3. Architecture
 
@@ -70,10 +70,11 @@ Le cœur du projet n'est pas le modèle mais le **déploiement reproductible** :
                   └───────────┘
 ```
 
-Ports : frontend 3000, backend 8000, mlflow 5000, prometheus 9090, grafana 3001, postgres 5432 (interne).
+Ports hôte de la pile principale · frontend 3000, backend 8000, MLflow 5000, Prometheus 9090, Grafana 3001 et PostgreSQL 5433 vers le port interne 5432. Un clone utilise le port hôte PostgreSQL 5432 par défaut.
 
 Points d'architecture importants :
 - MLflow tourne avec `--serve-artifacts` : le backend et le trainer récupèrent les modèles en HTTP, sans volume partagé.
+- Le projet `safedeploy` héberge les six services permanents. `bootstrap` réutilise un alias valide ou initialise un registre vierge, puis sort. `trainer` est lancé à la demande.
 - Le navigateur appelle le backend via `NEXT_PUBLIC_API_URL=http://localhost:8000`. Les appels côté serveur Next.js utilisent `INTERNAL_API_URL=http://backend:8000`.
 - Le backend active CORS pour `http://localhost:3000`.
 - Le modèle est choisi par validation croisée temporelle ; le jeu de test final n'est utilisé qu'une fois, pour le rapport.
@@ -278,6 +279,8 @@ Tables : `sales_monthly(month DATE PK, revenue NUMERIC)` et `predictions(id, cre
 
 ### S3 — Frontend Next.js (J4)
 
+**État observé** — Dashboard, ventes, prévisions, modèles, monitoring et état système valident le contrat API. Lint, build standalone, 16 tests Vitest et recette Edge dans Docker réussis.
+
 **Responsable :** Mohammed
 
 **Objectif :** une interface utilisable qui consomme l'API.
@@ -308,6 +311,8 @@ Tables : `sales_monthly(month DATE PK, revenue NUMERIC)` et `predictions(id, cre
 ---
 
 ### S4 — Dockerisation complète (J5)
+
+**État observé** — Démarrage sur volumes neufs et rechargement après réentraînement vérifiés sur la pile isolée. La pile principale a ensuite démarré avec les volumes et conteneurs PostgreSQL et MLflow existants. Les tests de remise à zéro concernent une pile jetable.
 
 **Responsable :** Ahmed
 
@@ -340,6 +345,8 @@ Tables : `sales_monthly(month DATE PK, revenue NUMERIC)` et `predictions(id, cre
 
 ### S5 — Monitoring et CI (J6)
 
+**État observé** — Les six panneaux et le passage UP → DOWN → UP ont été vérifiés sur la pile isolée. Prometheus et Grafana fonctionnent dans le projet principal. Les contrôles locaux du workflow sont réussis. Le premier résultat GitHub Actions après publication reste attendu.
+
 **Responsable :** Farah
 
 **Objectif :** observabilité technique et ML, pipeline d'intégration continue.
@@ -369,6 +376,8 @@ Tables : `sales_monthly(month DATE PK, revenue NUMERIC)` et `predictions(id, cre
 ---
 
 ### S6 — Validation et livraison (J7)
+
+**État observé** — Sauvegarde et restauration PostgreSQL vérifiées, registre SQLite et artefact MLflow sauvegardés puis relus hors serveur. Persistance vérifiée après redémarrage de FastAPI et Next.js. La pile isolée est arrêtée et ses ressources sont conservées. La recette depuis un clone propre par un coéquipier, les captures, les deux répétitions de la démo et la publication restent ouvertes.
 
 **Responsable :** Mohammed
 
