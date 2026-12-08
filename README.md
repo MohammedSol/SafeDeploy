@@ -484,10 +484,12 @@ Les évolutions envisagées comprennent l’ajout de données historiques et de 
 
 ## Équipe et contributions
 
-| Membre | Responsabilités documentées |
+## Équipe et contributions
+
+| Membre | Responsabilités et contributions |
 |---|---|
-| Mohammed | Fondations du dépôt, interface Next.js, validation et livraison |
-| Ahmed | Données, modèles et MLflow, dockerisation |
-| Farah | Backend FastAPI, supervision et intégration continue |
+| **Mohammed Solimani** | Architecture technique, pipeline MLOps, gestion et versionnement des modèles avec MLflow, dockerisation et orchestration des services, monitoring Prometheus/Grafana, intégration continue avec GitHub Actions et déploiement final. |
+| **Ahmed Masbah** | Préparation des données, feature engineering, entraînement et évaluation des modèles ML, développement frontend Next.js. |
+| **Farah Hanti** | Développement backend FastAPI, conception et intégration PostgreSQL, intégration frontend/backend et tests fonctionnels. |
 
 [Plan de sprints et responsabilités](./SAFEDEPLOY_PLAN.md) · [Recette et passation technique](./AVANCEMENT_SAFEDEPLOY.md)
